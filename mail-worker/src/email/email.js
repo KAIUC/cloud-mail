@@ -1,4 +1,5 @@
 import PostalMime from 'postal-mime';
+import { connect } from 'cloudflare:sockets';
 import emailService from '../service/email-service';
 import accountService from '../service/account-service';
 import settingService from '../service/setting-service';
@@ -13,6 +14,7 @@ import telegramService from '../service/telegram-service';
 import aiService from '../service/ai-service';
 import webhookService from '../service/webhook-service';
 import { notifyMailWs } from '../websocket/notify';
+import { buildQqForwardedMessage, readQqSmtpConfig, sendQqSmtp } from '../utils/qq-smtp';
 
 export async function email(message, env, ctx) {
 
@@ -45,13 +47,15 @@ export async function email(message, env, ctx) {
 		}
 
 		const reader = message.raw.getReader();
+		const decoder = new TextDecoder();
 		let content = '';
 
 		while (true) {
 			const { done, value } = await reader.read();
 			if (done) break;
-			content += new TextDecoder().decode(value);
+			content += decoder.decode(value, { stream: true });
 		}
+		content += decoder.decode();
 
 		const email = await PostalMime.parse(content);
 
@@ -181,14 +185,34 @@ export async function email(message, env, ctx) {
 		//转发到其他邮箱
 		if (forwardStatus === settingConst.forwardStatus.OPEN && forwardEmail) {
 
-			const emails = forwardEmail.split(',');
+			const qqSmtp = readQqSmtpConfig(env.QQ_SMTP_CONFIG);
+			if (env.QQ_SMTP_CONFIG && !qqSmtp) console.error('QQ SMTP: invalid secret configuration');
+			const emails = forwardEmail.split(',').map(address => address.trim()).filter(Boolean);
+			const destinations = new Set(emails.map(address => (
+				qqSmtp && address.toLowerCase() === qqSmtp.destination.toLowerCase() ? qqSmtp.destination : address
+			)));
 
-			await Promise.all(emails.map(async email => {
+			await Promise.all([...destinations].map(async address => {
+				const useQqSmtp = qqSmtp && address === qqSmtp.destination;
 
 				try {
-					await message.forward(email);
+					if (useQqSmtp) {
+						const mime = buildQqForwardedMessage(content, email, message.to, qqSmtp);
+						const socket = connect({ hostname: 'smtp.qq.com', port: 465 }, { secureTransport: 'on' });
+						await sendQqSmtp(socket, qqSmtp, mime);
+						console.info('QQ SMTP accepted forwarding', { emailId: emailRow.emailId });
+					} else {
+						await message.forward(address);
+					}
 				} catch (e) {
-					console.error(`转发邮箱 ${email} 失败：`, e);
+					if (useQqSmtp) {
+						const detail = e instanceof Error && e.message.startsWith('QQ SMTP: ')
+							? e.message
+							: 'QQ SMTP: connection could not be opened';
+						console.error(detail, { emailId: emailRow.emailId });
+					} else {
+						console.error(`转发邮箱 ${address} 失败：`, e);
+					}
 				}
 
 			}));
