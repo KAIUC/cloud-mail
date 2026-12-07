@@ -185,7 +185,7 @@ export async function email(message, env, ctx) {
 		//转发到其他邮箱
 		if (forwardStatus === settingConst.forwardStatus.OPEN && forwardEmail) {
 
-			const qqSmtp = readQqSmtpConfig(env.QQ_SMTP_CONFIG);
+			const qqSmtp = readQqSmtpConfig(env.QQ_SMTP_CONFIG, env.QQ_SMTP_ACCOUNT);
 			if (env.QQ_SMTP_CONFIG && !qqSmtp) console.error('QQ SMTP: invalid secret configuration');
 			const emails = forwardEmail.split(',').map(address => address.trim()).filter(Boolean);
 			const destinations = new Set(emails.map(address => (

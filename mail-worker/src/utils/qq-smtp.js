@@ -2,13 +2,22 @@ const mailbox = /^[A-Za-z0-9.!#$%&'*+/=?^_{}|~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]
 const qqMailbox = /^[A-Za-z0-9._+-]+@(?:vip\.)?qq\.com$/i;
 const contentHeader = /^(?:subject|mime-version|content-(?:type|transfer-encoding|disposition|language|description|id)):/i;
 
-export function readQqSmtpConfig(value) {
+export function readQqSmtpConfig(value, account) {
 	if (!value) return null;
 	try {
-		const { username, destination, authorizationCode } = JSON.parse(value);
-		if (typeof username === 'string' && qqMailbox.test(username) &&
-			typeof destination === 'string' && qqMailbox.test(destination) &&
-			typeof authorizationCode === 'string' && /^[A-Za-z0-9]{8,128}$/.test(authorizationCode)) {
+		const defaults = account ? JSON.parse(account) : {};
+		let settings;
+		try {
+			settings = JSON.parse(value.trim());
+		} catch {
+			settings = value;
+		}
+		if (typeof settings === 'string') settings = { authorizationCode: settings };
+		const username = (settings?.username ?? defaults.username)?.trim();
+		const destination = (settings?.destination ?? defaults.destination)?.trim();
+		const authorizationCode = settings?.authorizationCode?.replace(/\s/g, '');
+		if (username && qqMailbox.test(username) && destination && qqMailbox.test(destination) &&
+			authorizationCode && /^[A-Za-z0-9_-]{8,128}$/.test(authorizationCode)) {
 			return { username, destination, authorizationCode };
 		}
 	} catch {

@@ -45,6 +45,13 @@ test('SMTP config limits sender and destination to QQ accounts', () => {
 	assert.equal(readQqSmtpConfig(JSON.stringify({ ...config, username: 'user@qq.com\r\nFROM:' })), null);
 });
 
+test('a standalone QQ authorization code can use the separate account configuration', () => {
+	const account = JSON.stringify({ username: config.username, destination: config.destination });
+	assert.deepEqual(readQqSmtpConfig('example1234 56789\n', account), config);
+	assert.deepEqual(readQqSmtpConfig(JSON.stringify(config.authorizationCode), account), config);
+	assert.equal(readQqSmtpConfig('{broken json}', account), null);
+});
+
 test('forwarding rewrites delivery headers and preserves the original MIME body and subject', () => {
 	const body = '--boundary\r\nContent-Type: application/octet-stream\r\n\r\nAAAA\r\n--boundary--\r\n';
 	const raw = 'From: <original@example.com>\r\nTo: <admin@example.net>\r\nBcc: <undisclosed@example.net>\r\n'
